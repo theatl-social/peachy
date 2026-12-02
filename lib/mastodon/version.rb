@@ -17,7 +17,7 @@ module Mastodon
     end
 
     def default_prerelease
-      'peachy-20261119'
+      'peachy-20261202'
     end
 
     def prerelease
