@@ -19,6 +19,9 @@ on:
       - 'app/javascript/**'
       - 'spec/requests/cdn_host_spec.rb'
 
+permissions:
+  contents: read
+
 jobs:
   test-cdn-manifest:
     name: Validate CDN Asset Manifest
