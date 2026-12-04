@@ -8,6 +8,7 @@ class Auth::RegistrationsController < Devise::RegistrationsController
   layout :determine_layout
 
   before_action :set_invite, only: [:new, :create]
+  before_action :redirect_to_external_signup, only: [:new, :create]
   before_action :check_enabled_registrations, only: [:new, :create]
   before_action :configure_sign_up_params, only: [:create]
   before_action :set_sessions, only: [:edit, :update]
@@ -130,6 +131,15 @@ class Auth::RegistrationsController < Devise::RegistrationsController
     request.content_security_policy = request.content_security_policy.clone.tap do |p|
       p.form_action(false)
     end
+  end
+
+  # Peachy: when accounts are created by external signup software, send people
+  # there instead of to this form. That covers /auth/sign_up, /invite/:code and
+  # the OAuth `prompt=create` flow, which all land here. A valid invite still gets
+  # the form, so invites made by staff keep working.
+  def redirect_to_external_signup
+    url = ENV['WEB_SIGNUP_URL'].presence || ENV['SSO_ACCOUNT_SIGN_UP'].presence
+    redirect_to url, allow_other_host: true if url && @invite.nil?
   end
 
   def set_invite
