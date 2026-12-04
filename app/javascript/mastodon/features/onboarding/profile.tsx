@@ -76,6 +76,9 @@ export const Profile: React.FC<{
     (state) =>
       state.server.server.item?.configuration.accounts.max_display_name_length,
   );
+  const maxNoteLength = useAppSelector(
+    (state) => state.server.server.item?.configuration.accounts.max_note_length,
+  );
 
   const handleDisplayNameChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -238,11 +241,7 @@ export const Profile: React.FC<{
           />
 
           <TextAreaField
-            maxLength={
-              process.env.NOTE_LENGTH_LIMIT
-                ? parseInt(process.env.NOTE_LENGTH_LIMIT, 10)
-                : 500
-            }
+            maxLength={maxNoteLength ?? 500}
             label={
               <FormattedMessage
                 id='onboarding.profile.note'
