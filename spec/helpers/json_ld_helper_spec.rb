@@ -21,6 +21,62 @@ RSpec.describe JsonLdHelper do
     end
   end
 
+  describe '#ambiguous_jsonld_structure?' do
+    subject { helper.ambiguous_jsonld_structure?(json) }
+
+    let(:note) do
+      {
+        '@context' => 'https://www.w3.org/ns/activitystreams',
+        'id' => 'http://example.com/note',
+        'type' => 'Note',
+        'content' => 'Hello world',
+      }
+    end
+
+    context 'with a plain document' do
+      let(:json) { note }
+
+      it { is_expected.to be false }
+    end
+
+    context 'when the same node is referenced by id more than once' do
+      let(:json) { note.merge('attributedTo' => 'http://example.com/alice', 'to' => ['http://example.com/alice']) }
+
+      it { is_expected.to be false }
+    end
+
+    context 'when the same node is described more than once' do
+      let(:json) do
+        note.merge(
+          'inReplyTo' => { 'id' => 'http://example.com/other', 'type' => 'Note' },
+          'context' => { 'id' => 'http://example.com/other', 'content' => 'Other' }
+        )
+      end
+
+      it { is_expected.to be true }
+    end
+
+    context 'when a known term holds a value object with only a language' do
+      let(:json) { note.merge('content' => { '@value' => 'Hello world', '@language' => 'en' }) }
+
+      it { is_expected.to be false }
+    end
+
+    context 'when a known term holds a typed value object' do
+      let(:json) { note.merge('content' => { '@value' => 'Hello world', '@type' => 'http://www.w3.org/2001/XMLSchema#string' }) }
+
+      it { is_expected.to be true }
+    end
+
+    context 'when a nested array describes the same node twice' do
+      let(:json) do
+        note.merge('tag' => [{ 'id' => 'http://example.com/tag', 'name' => 'a' }, { 'id' => 'http://example.com/tag', 'name' => 'b' }])
+      end
+
+      it { is_expected.to be true }
+    end
+  end
+
   describe '#uri_from_bearcap' do
     subject { helper.uri_from_bearcap(string) }
 
