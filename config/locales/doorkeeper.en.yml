@@ -67,6 +67,10 @@ en:
         what_permissions_html: <strong>What do these permissions mean?</strong> The items below describe what the app will be able to do with your account. "Read and write access" means the app can view and post on your behalf. "Read-only" means it can only view.
         when_to_deny_html: "<strong>When should I click Deny?</strong> Deny if you don't recognize the app, didn't intend to connect it, or aren't comfortable with the permissions listed below. Denying is always safe — nothing will change on your account."
         why_html: "<strong>Why am I seeing this?</strong> You were redirected here by an app or service that wants to connect to your account on this server. This is normal when signing in to a Mastodon-compatible app, a community tool, or a member site."
+      require_reauth:
+        log_out_and_continue: Log out and continue
+        prompt_html: You are currently logged in as <strong>%{handle}</strong>, but to continue, you will have to log out.
+        title: Re-authentication required
       show:
         title: Copy this authorization code and paste it to the application.
     authorized_applications:
