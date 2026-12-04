@@ -21,6 +21,62 @@ RSpec.describe JsonLdHelper do
     end
   end
 
+  describe '#ambiguous_jsonld_structure?' do
+    subject { helper.ambiguous_jsonld_structure?(json) }
+
+    let(:note) do
+      {
+        '@context' => 'https://www.w3.org/ns/activitystreams',
+        'id' => 'http://example.com/note',
+        'type' => 'Note',
+        'content' => 'Hello world',
+      }
+    end
+
+    context 'with a plain document' do
+      let(:json) { note }
+
+      it { is_expected.to be false }
+    end
+
+    context 'when the same node is referenced by id more than once' do
+      let(:json) { note.merge('attributedTo' => 'http://example.com/alice', 'to' => ['http://example.com/alice']) }
+
+      it { is_expected.to be false }
+    end
+
+    context 'when the same node is described more than once' do
+      let(:json) do
+        note.merge(
+          'inReplyTo' => { 'id' => 'http://example.com/other', 'type' => 'Note' },
+          'context' => { 'id' => 'http://example.com/other', 'content' => 'Other' }
+        )
+      end
+
+      it { is_expected.to be true }
+    end
+
+    context 'when a known term holds a value object with only a language' do
+      let(:json) { note.merge('content' => { '@value' => 'Hello world', '@language' => 'en' }) }
+
+      it { is_expected.to be false }
+    end
+
+    context 'when a known term holds a typed value object' do
+      let(:json) { note.merge('content' => { '@value' => 'Hello world', '@type' => 'http://www.w3.org/2001/XMLSchema#string' }) }
+
+      it { is_expected.to be true }
+    end
+
+    context 'when a nested array describes the same node twice' do
+      let(:json) do
+        note.merge('tag' => [{ 'id' => 'http://example.com/tag', 'name' => 'a' }, { 'id' => 'http://example.com/tag', 'name' => 'b' }])
+      end
+
+      it { is_expected.to be true }
+    end
+  end
+
   describe '#uri_from_bearcap' do
     subject { helper.uri_from_bearcap(string) }
 
@@ -173,42 +229,6 @@ RSpec.describe JsonLdHelper do
 
       it 'properly copies signature' do
         expect(compact(json)['signature']).to eq json['signature']
-      end
-    end
-
-    describe 'patch_for_forwarding!' do
-      it 'properly patches incompatibilities' do
-        json['object'].delete('convo')
-        compacted = compact(json)
-        patch_for_forwarding!(json, compacted)
-        expect(compacted['to']).to eq ['https://www.w3.org/ns/activitystreams#Public']
-        expect(compacted.dig('object', 'tag', 0, 'href')).to eq ['foo']
-        expect(safe_for_forwarding?(json, compacted)).to be true
-      end
-
-      context 'when array size mismatch exists' do
-        subject { helper.patch_for_forwarding!(json, alternate) }
-
-        let(:alternate) { json.merge('to' => %w(one two three)) }
-
-        it { is_expected.to be_nil }
-      end
-    end
-
-    describe 'safe_for_forwarding?' do
-      it 'deems a safe compacting as such' do
-        json['object'].delete('convo')
-        compacted = compact(json)
-        patch_for_forwarding!(json, compacted)
-        expect(compacted['to']).to eq ['https://www.w3.org/ns/activitystreams#Public']
-        expect(safe_for_forwarding?(json, compacted)).to be true
-      end
-
-      it 'deems an unsafe compacting as such' do
-        compacted = compact(json)
-        patch_for_forwarding!(json, compacted)
-        expect(compacted['to']).to eq ['https://www.w3.org/ns/activitystreams#Public']
-        expect(safe_for_forwarding?(json, compacted)).to be false
       end
     end
   end

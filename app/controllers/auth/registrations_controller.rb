@@ -1,12 +1,14 @@
 # frozen_string_literal: true
 
 class Auth::RegistrationsController < Devise::RegistrationsController
+  include ReauthConcern
   include RegistrationHelper
   include Auth::RegistrationSpamConcern
 
   layout :determine_layout
 
   before_action :set_invite, only: [:new, :create]
+  before_action :redirect_to_external_signup, only: [:new, :create]
   before_action :check_enabled_registrations, only: [:new, :create]
   before_action :configure_sign_up_params, only: [:create]
   before_action :set_sessions, only: [:edit, :update]
@@ -20,6 +22,8 @@ class Auth::RegistrationsController < Devise::RegistrationsController
   skip_before_action :require_functional!, only: [:edit, :update]
 
   def new
+    extend_csp_for_oauth! if session[:registration_app_id]
+
     super(&:build_invite_request)
   end
 
@@ -28,7 +32,16 @@ class Auth::RegistrationsController < Devise::RegistrationsController
   end
 
   def create
-    super
+    extend_csp_for_oauth! if session[:registration_app_id]
+
+    super do |resource|
+      if resource.persisted?
+        # If created through an app, mark it as such
+        session[:created_by_app_id] = session.delete(:registration_app_id) if session[:registration_app_id]
+
+        fulfil_reauth_request
+      end
+    end
   rescue ActiveRecord::MultiparameterAssignmentErrors => e
     handle_multiparameter_assignment_error(e.errors)
   end
@@ -69,6 +82,9 @@ class Auth::RegistrationsController < Devise::RegistrationsController
   end
 
   def after_sign_up_path_for(_resource)
+    last_url = stored_location_for(:user)
+    return last_url if last_url.present? && Rails.application.routes.recognize_path(last_url)[:controller] == 'oauth/authorizations'
+
     auth_setup_path
   end
 
@@ -103,6 +119,28 @@ class Auth::RegistrationsController < Devise::RegistrationsController
   end
 
   private
+
+  def extend_csp_for_oauth!
+    # When registering from an application, we redirect to it after submitting the form.
+    # As we do that through redirects, some browsers apply the `form-action` Content Security Policy,
+    # which would block the redirect if left to our application-wide default.
+    #
+    # We could set it to include the application's `redirect_uri` specifically, but the
+    # benefits from that are marginal, as it would most probably be attacker-controlled to begin with.
+
+    request.content_security_policy = request.content_security_policy.clone.tap do |p|
+      p.form_action(false)
+    end
+  end
+
+  # Peachy: when accounts are created by external signup software, send people
+  # there instead of to this form. That covers /auth/sign_up, /invite/:code and
+  # the OAuth `prompt=create` flow, which all land here. A valid invite still gets
+  # the form, so invites made by staff keep working.
+  def redirect_to_external_signup
+    url = ENV['WEB_SIGNUP_URL'].presence || ENV['SSO_ACCOUNT_SIGN_UP'].presence
+    redirect_to url, allow_other_host: true if url && @invite.nil?
+  end
 
   def set_invite
     @invite = begin

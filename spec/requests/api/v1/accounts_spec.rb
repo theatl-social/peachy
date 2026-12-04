@@ -276,11 +276,28 @@ RSpec.describe '/api/v1/accounts' do
 
       let(:agreement) { 'true' }
 
-      it 'returns 403 for untrusted app' do
+      it 'returns 403 for untrusted app, telling the person where to sign up' do
         subject
 
         expect(response).to have_http_status(403)
-        expect(response.parsed_body).to include(error: 'API registrations are disabled')
+        expect(response.parsed_body[:signup_url]).to end_with('/auth/sign_up')
+        expect(response.parsed_body[:error]).to eq "To create an account, sign up at #{response.parsed_body[:signup_url]}"
+      end
+
+      context 'when WEB_SIGNUP_URL is set' do
+        before do
+          allow(ENV).to receive(:[]).with('WEB_SIGNUP_URL').and_return('https://join.example.com/signup')
+        end
+
+        it 'points the untrusted app at that URL' do
+          subject
+
+          expect(response).to have_http_status(403)
+          expect(response.parsed_body).to include(
+            error: 'To create an account, sign up at https://join.example.com/signup',
+            signup_url: 'https://join.example.com/signup'
+          )
+        end
       end
 
       context 'when app is in trusted list' do

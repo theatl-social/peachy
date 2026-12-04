@@ -173,6 +173,78 @@ RSpec.describe ActivityPub::LinkedDataSignature do
         expect(subject.verify_actor!).to be_nil
       end
     end
+
+    # GHSA-5j82-r5fw-73xp: the signature covers the canonical RDF form of the
+    # document, but Mastodon acts on the JSON tree. These documents canonicalize
+    # to something other than what the JSON tree says, so they must not verify.
+    context 'when a malformed node has been added to a signed document' do
+      let(:raw_signature) do
+        {
+          'creator' => keyid,
+          'created' => '2017-09-23T20:21:34Z',
+        }
+      end
+
+      let(:signature) { raw_signature.merge('type' => 'RsaSignature2017', 'signatureValue' => sign(sender, raw_signature, raw_json)) }
+
+      # The space makes the IRI invalid, so a non-strict canonicalization drops
+      # every statement about this node and the original signature still matches.
+      let(:json) { signed_json.merge('inReplyTo' => { 'id' => 'http://example.com/ injected', 'content' => 'Injected' }) }
+
+      it 'refuses to canonicalize the document' do
+        expect { subject.verify_actor! }.to raise_error(JSON::LD::JsonLdError)
+      end
+    end
+
+    context 'when a signed document describes the same node twice' do
+      let(:raw_json) do
+        {
+          '@context' => 'https://www.w3.org/ns/activitystreams',
+          'id' => 'http://example.com/hello-world',
+          'type' => 'Note',
+          'content' => 'Hello world',
+          'inReplyTo' => { 'id' => 'http://example.com/other', 'type' => 'Note' },
+          'context' => { 'id' => 'http://example.com/other', 'content' => 'Other' },
+        }
+      end
+
+      let(:raw_signature) do
+        {
+          'creator' => keyid,
+          'created' => '2017-09-23T20:21:34Z',
+        }
+      end
+
+      let(:signature) { raw_signature.merge('type' => 'RsaSignature2017', 'signatureValue' => sign(sender, raw_signature, raw_json)) }
+
+      it 'returns nil' do
+        expect(subject.verify_actor!).to be_nil
+      end
+    end
+
+    context 'when a signed document wraps a known term in a typed value object' do
+      let(:raw_json) do
+        {
+          '@context' => 'https://www.w3.org/ns/activitystreams',
+          'id' => 'http://example.com/hello-world',
+          'type' => 'Note',
+          'content' => { '@value' => 'Hello world', '@type' => 'http://www.w3.org/2001/XMLSchema#string' },
+        }
+      end
+
+      let(:raw_signature) do
+        {
+          'creator' => keyid,
+          'created' => '2017-09-23T20:21:34Z',
+        }
+      end
+
+      let(:signature) { raw_signature.merge('type' => 'RsaSignature2017', 'signatureValue' => sign(sender, raw_signature, raw_json)) }
+
+      it 'returns nil' do
+        expect(subject.verify_actor!).to be_nil
+      end
+    end
   end
 
   describe '#sign!' do
