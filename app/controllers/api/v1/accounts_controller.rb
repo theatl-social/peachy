@@ -138,8 +138,9 @@ class Api::V1::AccountsController < Api::BaseController
     return if trusted_registration_app?
 
     if api_registrations_disabled?
+      # Most apps show only `error` to the person signing up, so it carries the URL.
       render json: {
-        error: 'API registrations are disabled',
+        error: "To create an account, sign up at #{web_signup_url}",
         error_description: 'Please sign up via our website instead',
         signup_url: web_signup_url,
       }, status: 403
@@ -154,7 +155,7 @@ class Api::V1::AccountsController < Api::BaseController
   end
 
   def web_signup_url
-    ENV['WEB_SIGNUP_URL'].presence || new_user_registration_url
+    ENV['WEB_SIGNUP_URL'].presence || ENV['SSO_ACCOUNT_SIGN_UP'].presence || new_user_registration_url
   end
 
   def trusted_registration_app?
