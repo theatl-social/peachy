@@ -18,15 +18,42 @@ class Rack::Attack
     end
 
     def throttleable_remote_ip
-      @throttleable_remote_ip ||= begin
-        ip = IPAddr.new(remote_ip)
+      @throttleable_remote_ip ||= self.class.throttleable_ip(remote_ip)
+    end
 
-        if ip.ipv6?
-          ip.mask(64)
-        else
-          ip
-        end
+    def self.throttleable_ip(value)
+      ip = IPAddr.new(value)
+
+      if ip.ipv6?
+        ip.mask(64)
+      else
+        ip
       end.to_s
+    end
+
+    # Peachy: TRUSTED_REGISTRATION_CLIENT_IDS apps (see TrustedRegistration) register accounts on
+    # behalf of an external sign-up service, so every request comes from that service's own IP.
+    # They are throttled by the applicant IP they pass as `sign_up_ip`; without one they are exempt
+    # and the service applies its own limits.
+    def trusted_registration_app?
+      token = authenticated_token
+      token.present? && token.accessible? && TrustedRegistration.application?(token.application)
+    end
+
+    def api_sign_up_throttle_key
+      return throttleable_remote_ip unless trusted_registration_app?
+
+      ip = sign_up_ip_param
+      self.class.throttleable_ip(ip) if TrustedRegistration.valid_ip?(ip)
+    end
+
+    # Rack::Request#params does not parse JSON bodies, so go through ActionDispatch, which caches
+    # the parsed parameters in the env for the controller.
+    def sign_up_ip_param
+      action_dispatch_request = ActionDispatch::Request.new(@env)
+      action_dispatch_request.request_parameters['sign_up_ip'].presence || action_dispatch_request.query_parameters['sign_up_ip']
+    rescue ActionController::BadRequest, ActionDispatch::Http::Parameters::ParseError
+      nil
     end
 
     def authenticated_user_id
@@ -92,7 +119,7 @@ class Rack::Attack
   end
 
   throttle('throttle_api_sign_up', limit: ENV['THROTTLE_API_SIGN_UP_LIMIT']&.to_i || 5, period: (ENV['THROTTLE_API_SIGN_UP_PERIOD_MINUTES']&.to_i || 30).minutes) do |req|
-    req.throttleable_remote_ip if req.post? && req.path == '/api/v1/accounts'
+    req.api_sign_up_throttle_key if req.post? && req.path == '/api/v1/accounts'
   end
 
   throttle('throttle_authenticated_paging', limit: ENV['THROTTLE_AUTHENTICATED_PAGING_LIMIT']&.to_i || 300, period: (ENV['THROTTLE_AUTHENTICATED_PAGING_PERIOD_MINUTES']&.to_i || 15).minutes) do |req|

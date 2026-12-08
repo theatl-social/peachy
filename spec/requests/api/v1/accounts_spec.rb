@@ -389,6 +389,131 @@ RSpec.describe '/api/v1/accounts' do
       end
     end
 
+    context 'when a trusted app passes sign_up_ip and limited' do
+      subject do
+        post '/api/v1/accounts', headers: headers, params: { username: 'test', password: '12345678', email: 'hello@world.tld', agreement: 'true' }.merge(extra_params), as: :json
+      end
+
+      before do
+        allow(ENV).to receive(:[]).and_call_original
+        allow(ENV).to receive(:[]).with('DISABLE_API_REGISTRATIONS').and_return('true')
+        allow(ENV).to receive(:[]).with('TRUSTED_REGISTRATION_CLIENT_IDS').and_return(client_app.uid)
+        allow(ENV).to receive(:[]).with('WEB_SIGNUP_URL').and_return(nil)
+      end
+
+      let(:extra_params) { {} }
+      let(:user) { User.find_by(email: 'hello@world.tld') }
+
+      it 'returns account_id, sign_up_ip and limited alongside the token', :aggregate_failures do
+        subject
+
+        expect(response).to have_http_status(200)
+        expect(response.parsed_body).to include(
+          account_id: user.account_id.to_s,
+          sign_up_ip: '127.0.0.1',
+          limited: false,
+          approved: true,
+          confirmation_token: user.confirmation_token
+        )
+      end
+
+      context 'with a valid IPv4 sign_up_ip' do
+        let(:extra_params) { { sign_up_ip: '203.0.113.7' } }
+
+        it 'records it as the sign-up IP', :aggregate_failures do
+          subject
+
+          expect(response).to have_http_status(200)
+          expect(user.sign_up_ip.to_s).to eq '203.0.113.7'
+          expect(response.parsed_body[:sign_up_ip]).to eq '203.0.113.7'
+        end
+      end
+
+      context 'with a valid IPv6 sign_up_ip' do
+        let(:extra_params) { { sign_up_ip: '2001:db8::1' } }
+
+        it 'records it as the sign-up IP' do
+          subject
+
+          expect(user.sign_up_ip.to_s).to eq '2001:db8::1'
+        end
+      end
+
+      ['not-an-ip', '203.0.113.0/24', '203.0.113.7 ', '999.1.1.1', 'fe80::1%eth0'].each do |bad_ip|
+        context "with an invalid sign_up_ip #{bad_ip.inspect}" do
+          let(:extra_params) { { sign_up_ip: bad_ip } }
+
+          it 'rejects the request without creating a user', :aggregate_failures do
+            expect { subject }.to_not change(User, :count)
+            expect(response).to have_http_status(422)
+          end
+        end
+      end
+
+      context 'when sign_up_ip is IP-blocked' do
+        let(:extra_params) { { sign_up_ip: '203.0.113.7' } }
+
+        before { Fabricate(:ip_block, ip: '203.0.113.0/24', severity: :sign_up_block) }
+
+        it 'refuses the registration', :aggregate_failures do
+          expect { subject }.to_not change(User, :count)
+          expect(response).to have_http_status(403)
+        end
+      end
+
+      context 'when sign_up_ip requires approval' do
+        let(:extra_params) { { sign_up_ip: '203.0.113.7' } }
+
+        before { Fabricate(:ip_block, ip: '203.0.113.0/24', severity: :sign_up_requires_approval) }
+
+        it 'creates the user pending approval', :aggregate_failures do
+          subject
+
+          expect(response).to have_http_status(200)
+          expect(user.approved?).to be false
+          expect(response.parsed_body[:approved]).to be false
+        end
+      end
+
+      context 'with limited: true' do
+        let(:extra_params) { { limited: true } }
+
+        it 'creates the account already limited, logged against the instance actor', :aggregate_failures do
+          subject
+
+          expect(response).to have_http_status(200)
+          expect(response.parsed_body[:limited]).to be true
+          expect(user.account.silenced?).to be true
+          expect(Admin::ActionLog.where(action: 'silence', target: user.account, account: Account.representative)).to exist
+          expect(user.account.strikes.where(action: :silence, account: Account.representative)).to exist
+        end
+
+        it 'does not email a moderation warning' do
+          ActiveJob::Base.queue_adapter = :test
+
+          expect { subject }
+            .to_not have_enqueued_job(ActionMailer::MailDeliveryJob)
+            .with('UserMailer', 'warning', anything, anything)
+        end
+      end
+    end
+
+    context 'when a non-trusted app passes sign_up_ip and limited' do
+      subject do
+        post '/api/v1/accounts', headers: headers, params: { username: 'test', password: '12345678', email: 'hello@world.tld', agreement: 'true', sign_up_ip: 'not-an-ip', limited: true }, as: :json
+      end
+
+      it 'ignores both', :aggregate_failures do
+        subject
+
+        user = User.find_by(email: 'hello@world.tld')
+        expect(response).to have_http_status(200)
+        expect(user.sign_up_ip.to_s).to eq '127.0.0.1'
+        expect(user.account.silenced?).to be false
+        expect(response.parsed_body).to_not have_key(:account_id)
+      end
+    end
+
     context 'when non-trusted app creates account (confirmation token)' do
       let(:agreement) { 'true' }
 

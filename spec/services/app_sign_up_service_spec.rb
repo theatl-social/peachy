@@ -139,6 +139,26 @@ RSpec.describe AppSignUpService do
       end
     end
 
+    context 'when trusted: true and the IP is blocked' do
+      before { Fabricate(:ip_block, ip: '198.0.2.0/24', severity: :sign_up_block) }
+
+      it 'raises NotPermittedError' do
+        expect { subject.call(app, remote_ip, good_params, trusted: true) }.to raise_error Mastodon::NotPermittedError
+      end
+    end
+
+    context 'when limited: true' do
+      it 'silences the account when trusted' do
+        subject.call(app, remote_ip, good_params, trusted: true, limited: true)
+        expect(subject.user.account.silenced?).to be true
+      end
+
+      it 'ignores limited when not trusted' do
+        subject.call(app, remote_ip, good_params, trusted: false, limited: true)
+        expect(User.find_by(email: 'good@email.com').account.silenced?).to be false
+      end
+    end
+
     context 'when trusted: false' do
       it 'does not expose user via #user before call' do
         expect(subject.user).to be_nil

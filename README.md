@@ -18,7 +18,7 @@ Releases are merged from upstream tags; the fork's version string carries a `-pe
 
 Opt-in via environment variables (unset = upstream default):
 
-- **API sign-up gating** — `DISABLE_API_REGISTRATIONS` rejects public `POST /api/v1/accounts` requests; `TRUSTED_REGISTRATION_CLIENT_IDS` allow-lists OAuth apps that may still create accounts (e.g. an external sign-up service); `WEB_SIGNUP_URL` points rejected callers at a custom sign-up page.
+- **API sign-up gating** — `DISABLE_API_REGISTRATIONS` rejects public `POST /api/v1/accounts` requests; `TRUSTED_REGISTRATION_CLIENT_IDS` allow-lists OAuth apps that may still create accounts (e.g. an external sign-up service). Those apps may pass the applicant's `sign_up_ip` (recorded on the user, checked against IP blocks, and used as the `throttle_api_sign_up` key; requests without it are not throttled), and get `limited` (create the account already silenced) plus `account_id`, `approved` and `confirmation_token` in the response; `WEB_SIGNUP_URL` points rejected callers at a custom sign-up page.
 - **Configurable limits** — `STATUS_LENGTH_CHARS_LIMIT`, `NOTE_LENGTH_LIMIT`, `MAX_MEDIA_ATTACHMENTS`.
 - **Configurable rate limits** — the `THROTTLE_*` family exposes rack-attack limits.
 - **CDN asset host** — `CDN_HOST` serves compiled front-end assets from a CDN origin. Two requirements are easy to miss, so the app checks for them at boot and logs `[CDN_HOST]` warnings:
