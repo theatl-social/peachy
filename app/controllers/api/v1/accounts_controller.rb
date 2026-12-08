@@ -36,14 +36,16 @@ class Api::V1::AccountsController < Api::BaseController
   end
 
   def create
+    return render(json: { error: 'sign_up_ip must be a single IPv4 or IPv6 address' }, status: 422) if invalid_trusted_sign_up_ip?
+
     service  = AppSignUpService.new
-    token    = service.call(doorkeeper_token.application, request.remote_ip, account_params, trusted: trusted_registration_app?)
+    token    = service.call(doorkeeper_token.application, sign_up_ip, account_params, trusted: trusted_registration_app?, limited: trusted_registration_app? && truthy_param?(:limited))
     response = Doorkeeper::OAuth::TokenResponse.new(token)
 
     headers.merge!(response.headers)
 
     body = response.body
-    body = body.merge(confirmation_token: service.user.confirmation_token) if trusted_registration_app? && service.user&.confirmation_token.present?
+    body = body.merge(trusted_registration_response(service.user)) if trusted_registration_app?
 
     self.response_body = body.to_json
     self.status        = response.status
@@ -159,9 +161,28 @@ class Api::V1::AccountsController < Api::BaseController
   end
 
   def trusted_registration_app?
-    trusted_ids = ENV['TRUSTED_REGISTRATION_CLIENT_IDS']&.split(',')&.map(&:strip)
-    return false if trusted_ids.blank?
+    TrustedRegistration.application?(doorkeeper_token&.application)
+  end
 
-    doorkeeper_token&.application&.uid.in?(trusted_ids)
+  # Peachy: a trusted registration app may pass the applicant's IP as `sign_up_ip`. It is recorded
+  # as the user's sign_up_ip and checked against IP blocks in place of the app server's own IP.
+  # Anyone else's `sign_up_ip` is ignored, and X-Forwarded-For is never consulted for this.
+  def sign_up_ip
+    trusted_registration_app? && params[:sign_up_ip].present? ? params[:sign_up_ip] : request.remote_ip
+  end
+
+  def invalid_trusted_sign_up_ip?
+    trusted_registration_app? && params[:sign_up_ip].present? && !TrustedRegistration.valid_ip?(params[:sign_up_ip])
+  end
+
+  def trusted_registration_response(user)
+    {
+      account_id: user.account_id.to_s,
+      sign_up_ip: user.sign_up_ip.to_s,
+      limited: user.account.silenced?,
+      approved: user.approved?,
+    }.tap do |extra|
+      extra[:confirmation_token] = user.confirmation_token if user.confirmation_token.present?
+    end
   end
 end

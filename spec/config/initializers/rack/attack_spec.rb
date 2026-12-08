@@ -154,6 +154,37 @@ RSpec.describe Rack::Attack, type: :request do
         it_behaves_like 'throttled endpoint'
       end
 
+      context 'when a trusted registration app passes sign_up_ip' do
+        let(:client_app) { Fabricate(:application) }
+        let(:token) { Fabricate(:client_credentials_token, application: client_app, scopes: 'read write') }
+        let(:path) { '/api/v1/accounts' }
+        let(:sign_up_ip) { '203.0.113.7' }
+        let(:discriminator) { sign_up_ip }
+        let(:request) { -> { post path, params: { sign_up_ip: sign_up_ip }, headers: { 'REMOTE_ADDR' => remote_ip, 'Authorization' => "Bearer #{token.token}" }, as: :json } }
+
+        before do
+          allow(ENV).to receive(:[]).and_call_original
+          allow(ENV).to receive(:[]).with('TRUSTED_REGISTRATION_CLIENT_IDS').and_return(client_app.uid)
+        end
+
+        it_behaves_like 'throttled endpoint'
+      end
+
+      context 'when a trusted registration app omits sign_up_ip' do
+        let(:client_app) { Fabricate(:application) }
+        let(:token) { Fabricate(:client_credentials_token, application: client_app, scopes: 'read write') }
+
+        before do
+          allow(ENV).to receive(:[]).and_call_original
+          allow(ENV).to receive(:[]).with('TRUSTED_REGISTRATION_CLIENT_IDS').and_return(client_app.uid)
+        end
+
+        it 'is not throttled' do
+          12.times { post '/api/v1/accounts', headers: { 'REMOTE_ADDR' => remote_ip, 'Authorization' => "Bearer #{token.token}" } }
+          expect(response).to_not have_http_status(429)
+        end
+      end
+
       context 'with path with format' do
         let(:path)  { '/api/v1/accounts.json' }
 

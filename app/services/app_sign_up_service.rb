@@ -5,16 +5,20 @@ class AppSignUpService < BaseService
 
   attr_reader :user
 
-  def call(app, remote_ip, params, trusted: false)
+  def call(app, remote_ip, params, trusted: false, limited: false)
     @app       = app
     @remote_ip = remote_ip
     @params    = params
     @trusted   = trusted
+    @limited   = trusted && limited
 
-    raise Mastodon::NotPermittedError unless trusted || allowed_registration?(remote_ip, invite)
+    # Peachy: trusted registration apps skip the registrations-mode and invite checks, but the
+    # IP they sign up from (the applicant's, when the app passes sign_up_ip) must not be blocked.
+    raise Mastodon::NotPermittedError if trusted ? ip_blocked?(remote_ip) : !allowed_registration?(remote_ip, invite)
 
     ApplicationRecord.transaction do
       create_user!
+      limit_account! if @limited
       create_access_token!
     end
 
@@ -32,6 +36,17 @@ class AppSignUpService < BaseService
       @user.trusted_signup = true
     end
     @user.save!
+  end
+
+  # Peachy: same effect as an admin "limit" action, attributed to the instance actor, but without
+  # emailing or notifying the person, who has only just signed up.
+  def limit_account!
+    account        = @user.account
+    representative = Account.representative
+
+    account.silence!
+    representative.action_logs.create!(action: :silence, target: account)
+    account.strikes.create!(account: representative, action: :silence, text: "Limited at sign-up by trusted registration app #{@app.name}")
   end
 
   def create_access_token!
