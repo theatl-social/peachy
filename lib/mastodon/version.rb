@@ -13,11 +13,11 @@ module Mastodon
     end
 
     def patch
-      0
+      1
     end
 
     def default_prerelease
-      'peachy-20261204'
+      'peachy-20261211'
     end
 
     def prerelease
