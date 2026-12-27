@@ -212,6 +212,38 @@ class NotifyService < BaseService
     end
   end
 
+  # Holds suspected spam from remote senders the member has no relationship with.
+  # Members turn this off, and release senders, on the member site.
+  class SpamCondition < BaseCondition
+    def hold?
+      return false unless applicable?
+      return true if SpamHold.active.exists?(account: @recipient, from_account: @sender)
+      return false unless private_message?
+
+      reason = InboundSpamDetector.new(@recipient, @notification.target_status).reason
+      return false if reason.nil?
+
+      SpamHold.hold!(account: @recipient, from_account: @sender, reason: reason, status: @notification.target_status)
+      SpamHoldNoticeWorker.perform_async(@recipient.id)
+      true
+    end
+
+    private
+
+    def applicable?
+      filterable_type? && !@sender.local? && @recipient.user.setting_spam_protection &&
+        not_following? && !override_for_sender? && !contacted_sender?
+    end
+
+    def private_message?
+      message? && @notification.target_status.direct_visibility?
+    end
+
+    def contacted_sender?
+      Mention.active.joins(:status).exists?(account: @sender, statuses: { account_id: @recipient.id })
+    end
+  end
+
   def call(recipient, type, activity, **options)
     return if recipient.user.nil?
 
@@ -223,7 +255,8 @@ class NotifyService < BaseService
     # For certain conditions we don't need to create a notification at all
     return if drop?
 
-    @notification.filtered = filter?
+    @held_as_spam = SpamCondition.new(@notification).hold?
+    @notification.filtered = @held_as_spam || filter?
     @notification.set_group_key!
     @notification.save!
 
@@ -253,6 +286,7 @@ class NotifyService < BaseService
   end
 
   def update_notification_request!
+    return if @held_as_spam
     return unless %i(mention quote).include?(@notification.type)
 
     notification_request = NotificationRequest.find_or_initialize_by(account_id: @recipient.id, from_account_id: @notification.from_account_id)

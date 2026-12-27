@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_23_145826) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_26_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -1282,6 +1282,20 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_23_145826) do
     t.index ["version"], name: "index_software_updates_on_version", unique: true
   end
 
+  create_table "spam_holds", force: :cascade do |t|
+    t.bigint "account_id", null: false
+    t.bigint "from_account_id", null: false
+    t.bigint "last_status_id"
+    t.integer "reason", null: false
+    t.datetime "released_at"
+    t.datetime "noticed_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["account_id", "from_account_id"], name: "index_spam_holds_on_account_id_and_from_account_id", unique: true
+    t.index ["from_account_id"], name: "index_spam_holds_on_from_account_id"
+    t.index ["last_status_id"], name: "index_spam_holds_on_last_status_id"
+  end
+
   create_table "status_edits", force: :cascade do |t|
     t.bigint "account_id"
     t.datetime "created_at", null: false
@@ -1708,6 +1722,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_23_145826) do
   add_foreign_key "severed_relationships", "accounts", column: "local_account_id", on_delete: :cascade
   add_foreign_key "severed_relationships", "accounts", column: "remote_account_id", on_delete: :cascade
   add_foreign_key "severed_relationships", "relationship_severance_events", on_delete: :cascade
+  add_foreign_key "spam_holds", "accounts", column: "from_account_id", on_delete: :cascade
+  add_foreign_key "spam_holds", "accounts", on_delete: :cascade
+  add_foreign_key "spam_holds", "statuses", column: "last_status_id", on_delete: :nullify
   add_foreign_key "status_edits", "accounts", on_delete: :nullify
   add_foreign_key "status_edits", "statuses", on_delete: :cascade
   add_foreign_key "status_pins", "accounts", name: "fk_d4cb435b62", on_delete: :cascade
