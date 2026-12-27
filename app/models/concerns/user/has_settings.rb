@@ -47,6 +47,14 @@ module User::HasSettings
     settings['display_own_boosts']
   end
 
+  def setting_spam_protection
+    settings['spam_protection']
+  end
+
+  def setting_spam_protection_notices
+    settings['spam_protection_notices']
+  end
+
   def setting_display_own_posts
     settings['display_own_posts']
   end

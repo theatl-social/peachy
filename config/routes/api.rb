@@ -176,6 +176,14 @@ namespace :api, format: false do
       resource :policy, only: [:show, :update]
     end
 
+    resource :spam_protection, only: [:show, :update]
+
+    namespace :spam_protection do
+      resources :holds, only: [:index] do
+        post :release, on: :member
+      end
+    end
+
     resources :notifications, only: [:index, :show] do
       collection do
         post :clear
